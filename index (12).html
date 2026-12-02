@@ -1,0 +1,894 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AGRIDECK - C4ISTAR Command Console</title>
+    <!-- Tailwind CSS for styling -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Leaflet for interactive maps -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+        integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
+        crossorigin=""/>
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+        integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
+        crossorigin=""></script>
+    <!-- Chart.js for data visualization -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chartjs-adapter-date-fns/dist/chartjs-adapter-date-fns.bundle.min.js"></script>
+    <!-- Font Awesome for icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/5.15.4/css/all.min.css">
+    <style>
+        /* Custom styles for the military-grade aesthetic */
+        :root {
+            --cyan-glow: #00ffff;
+            --cyan-dim: rgba(0, 255, 255, 0.7);
+            --cyan-border: rgba(0, 255, 255, 0.2);
+            --bg-primary: #010409;
+            --bg-panel: rgba(16, 22, 33, 0.6);
+            --text-primary: #c9d1d9;
+            --text-secondary: #8b949e;
+        }
+        
+        html, body {
+            scrollbar-width: thin;
+            scrollbar-color: var(--cyan-dim) var(--bg-primary);
+        }
+
+        body::-webkit-scrollbar { width: 8px; }
+        body::-webkit-scrollbar-track { background: var(--bg-primary); }
+        body::-webkit-scrollbar-thumb {
+            background-color: var(--cyan-dim);
+            border-radius: 6px;
+            border: 2px solid var(--bg-primary);
+        }
+
+        body {
+            font-family: 'monospace', mono;
+            background-color: var(--bg-primary);
+            color: var(--text-primary);
+            background-image: 
+                linear-gradient(var(--cyan-border) 1px, transparent 1px), 
+                linear-gradient(to right, var(--cyan-border) 1px, var(--bg-primary) 1px);
+            background-size: 40px 40px;
+            position: relative;
+        }
+
+        body::after {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: linear-gradient(rgba(18, 18, 18, 0) 50%, rgba(0, 0, 0, 0.25) 50%), linear-gradient(90deg, rgba(255, 0, 0, 0.06), rgba(0, 255, 0, 0.02), rgba(0, 0, 255, 0.06));
+            background-size: 100% 4px, 100% 100%;
+            animation: scanline 10s linear infinite;
+            pointer-events: none;
+            z-index: 9999;
+        }
+
+        @keyframes scanline {
+            0% { background-position: 0 0; }
+            100% { background-position: 0 100%; }
+        }
+
+        .panel {
+            background-color: var(--bg-panel);
+            border: 1px solid var(--cyan-border);
+            backdrop-filter: blur(12px);
+            box-shadow: inset 0 0 15px rgba(0,255,255,0.1);
+        }
+        .sidebar {
+             background-color: var(--bg-panel);
+             border-right: 1px solid var(--cyan-border);
+             box-shadow: 0 0 20px rgba(0, 255, 255, 0.1);
+             backdrop-filter: blur(12px);
+        }
+        .agrideck-title {
+            text-shadow: 0 0 5px var(--cyan-glow), 0 0 10px var(--cyan-glow);
+        }
+        .leaflet-container {
+            background: #1a202c;
+        }
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        .animate-fadeIn {
+            animation: fadeIn 0.5s ease-out forwards;
+        }
+        
+        /* Battery Indicator */
+        .battery-indicator {
+            width: 28px; height: 14px; border: 1px solid var(--cyan-glow);
+            border-radius: 2px; position: relative; display: inline-block; vertical-align: middle;
+        }
+        .battery-indicator::after {
+            content: ''; position: absolute; right: -3px; top: 2px;
+            width: 2px; height: 8px; background-color: var(--cyan-glow); border-radius: 0 1px 1px 0;
+        }
+        .battery-level {
+            height: 100%; border-radius: 1px; transition: width 0.5s ease, background-color 0.5s ease;
+        }
+        .battery-level.high { background-color: #00ff87; }
+        .battery-level.medium { background-color: #facc15; }
+        .battery-level.low { background-color: #ef4444; }
+
+        /* Signal Bars */
+        .signal-bars { display: flex; align-items: flex-end; gap: 2px; height: 14px; }
+        .signal-bars .bar { width: 4px; background-color: #4b5563; border-radius: 1px; transition: background-color 0.3s ease; }
+        .signal-bars .bar-1 { height: 25%; } .signal-bars .bar-2 { height: 50%; }
+        .signal-bars .bar-3 { height: 75%; } .signal-bars .bar-4 { height: 100%; }
+        .signal-bars.strength-1 .bar-1 { background-color: var(--cyan-glow); }
+        .signal-bars.strength-2 .bar-1, .signal-bars.strength-2 .bar-2 { background-color: var(--cyan-glow); }
+        .signal-bars.strength-3 .bar-1, .signal-bars.strength-3 .bar-2, .signal-bars.strength-3 .bar-3 { background-color: var(--cyan-glow); }
+        .signal-bars.strength-4 .bar { background-color: var(--cyan-glow); }
+        
+        /* Modal for Alerts */
+        .modal-overlay {
+            position: fixed; top: 0; left: 0; right: 0; bottom: 0;
+            background-color: rgba(0, 0, 0, 0.7); backdrop-filter: blur(5px);
+            display: flex; align-items: center; justify-content: center;
+            z-index: 5000; opacity: 0; transition: opacity 0.3s ease; pointer-events: none;
+        }
+        .modal-overlay.visible { opacity: 1; pointer-events: auto; }
+        .modal-content {
+            transform: scale(0.95); transition: transform 0.3s ease;
+        }
+        .modal-overlay.visible .modal-content { transform: scale(1); }
+        
+        /* Preloader */
+        #preloader {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: var(--bg-primary); z-index: 9999;
+            display: flex; flex-direction: column; align-items: center; justify-content: center;
+            transition: opacity 0.5s ease;
+        }
+        .loader {
+            border: 4px solid var(--cyan-border);
+            border-top: 4px solid var(--cyan-glow);
+            border-radius: 50%;
+            width: 50px;
+            height: 50px;
+            animation: spin 1s linear infinite;
+        }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+        
+        /* Comms Page */
+        .chat-bubble {
+            max-width: 75%;
+            padding: 8px 12px;
+            border-radius: 12px;
+        }
+        .chat-bubble.sent {
+            background-color: #0d9488; /* teal-600 */
+            align-self: flex-end;
+        }
+        .chat-bubble.received {
+            background-color: #374151; /* gray-700 */
+            align-self: flex-start;
+        }
+        
+        /* Settings Page */
+        .toggle-switch {
+            position: relative;
+            display: inline-block;
+            width: 40px;
+            height: 20px;
+        }
+        .toggle-switch input {
+            opacity: 0;
+            width: 0;
+            height: 0;
+        }
+        .slider {
+            position: absolute;
+            cursor: pointer;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background-color: #374151;
+            transition: .4s;
+            border-radius: 20px;
+        }
+        .slider:before {
+            position: absolute;
+            content: "";
+            height: 14px;
+            width: 14px;
+            left: 3px;
+            bottom: 3px;
+            background-color: white;
+            transition: .4s;
+            border-radius: 50%;
+        }
+        input:checked + .slider {
+            background-color: var(--cyan-glow);
+        }
+        input:checked + .slider:before {
+            transform: translateX(20px);
+        }
+    </style>
+</head>
+<body class="flex h-screen overflow-hidden">
+
+    <!-- Preloader -->
+    <div id="preloader">
+        <div class="loader"></div>
+        <p class="mt-4 text-lg text-cyan-400 tracking-widest">INITIALIZING C4ISTAR CONSOLE...</p>
+    </div>
+
+    <!-- Alert Modal -->
+    <div id="alert-modal" class="modal-overlay">
+        <div id="modal-content" class="modal-content panel w-full max-w-lg text-center p-8 border-2 border-red-500 shadow-[0_0_30px_rgba(239,68,68,0.5)]">
+            <!-- Modal content injected by JS -->
+        </div>
+    </div>
+
+    <!-- Sidebar Navigation -->
+    <aside id="sidebar" class="sidebar w-64 flex-shrink-0 p-4 flex flex-col h-screen fixed">
+        <!-- Sidebar content will be injected by JavaScript -->
+    </aside>
+
+    <!-- Main Content -->
+    <main id="main-content" class="flex-grow ml-64 p-8 overflow-y-auto h-full">
+        <!-- Header and Page content will be injected by JavaScript -->
+    </main>
+
+    <script>
+        // --- APPLICATION SCOPE ---
+        const App = {
+            // --- STATE MANAGEMENT ---
+            state: {
+                currentPage: 'dashboard',
+                selectedDroneId: 'AG-260',
+                simulationInterval: null,
+                drones: {},
+                threats: [],
+                systemLog: ['[INIT] C4ISTAR Console Booting...'],
+                comms: {
+                    'JS': [ { type: 'received', text: 'Ready for deployment. Awaiting orders.', time: '10:55' } ],
+                    'MR': [ { type: 'received', text: 'Data links are stable.', time: '10:56' } ]
+                },
+                map: {
+                    instance: null,
+                    droneMarker: null,
+                    flightPath: null,
+                },
+                charts: {
+                    speed: null,
+                    altitude: null,
+                    threatRadar: null,
+                },
+                audioContext: null,
+            },
+
+            // --- MOCK DATA & CONFIG ---
+            config: {
+                teamData: [
+                    { id: 'JD', name: 'John Doe', role: 'Lead Agronomist', status: 'Online', avatar: 'JD' },
+                    { id: 'JS', name: 'Jane Smith', role: 'UAV Operator', status: 'Online', avatar: 'JS' },
+                    { id: 'MR', name: 'Mike Ross', role: 'Data Analyst', status: 'Offline', avatar: 'MR' },
+                ],
+                missionsData: [
+                    { id: 'AG-M-001', drone: 'AG-260', objective: 'Pest Spraying - Sector 2A', status: 'Active', progress: 75 },
+                    { id: 'AG-M-002', drone: 'AG-260', objective: 'Crop Health Analysis', status: 'Completed', progress: 100 },
+                    { id: 'AG-M-003', drone: 'AG-261', objective: 'Soil Moisture Mapping', status: 'Completed', progress: 100 },
+                    { id: 'AG-M-004', drone: 'AG-261', objective: 'Perimeter Surveillance', status: 'Standby', progress: 0 },
+                ],
+                alertsData: [
+                    { severity: 'Info', message: 'AI detected pest cluster at Sector 2A-4.', timestamp: '10:59 AM' },
+                ],
+                droneSpecs: {
+                    'AG-260': { name: 'AgriDrone-260', type: 'Hexacopter', maxFlightTime: 35, payload: '10L Sprayer', speed: 45 },
+                    'AG-261': { name: 'AgriDrone-261', type: 'VTOL Fixed-Wing', maxFlightTime: 90, payload: 'Multispectral Cam', speed: 80 },
+                },
+                initialCoords: [12.9716, 77.5946],
+                missionArea: [
+                    [12.9766, 77.5900], [12.9766, 77.5980],
+                    [12.9690, 77.5990], [12.9680, 77.5920]
+                ],
+            },
+
+            // --- ICONS (SVG PATHS) ---
+            icons: {
+                dashboard: "M10.5 6a.75.75 0 000 1.5h3a.75.75 0 000-1.5h-3zM6 7.5a.75.75 0 01.75-.75h1.5a.75.75 0 010 1.5h-1.5A.75.75 0 016 7.5zM6 10.5a.75.75 0 01.75-.75h1.5a.75.75 0 010 1.5h-1.5A.75.75 0 016 10.5zM6 13.5a.75.75 0 01.75-.75h1.5a.75.75 0 010 1.5h-1.5A.75.75 0 016 13.5zM10.5 12a.75.75 0 000 1.5h3a.75.75 0 000-1.5h-3zM3.75 2.25A.75.75 0 003 3v18a.75.75 0 00.75.75h16.5a.75.75 0 00.75-.75V3a.75.75 0 00-.75-.75H3.75zM4.5 3.75h15v16.5h-15V3.75z",
+                tracking: "M12 2c-4.418 0-8 3.582-8 8 0 4.418 8 12 8 12s8-7.582 8-12c0-4.418-3.582-8-8-8zm0 11.5a3.5 3.5 0 110-7 3.5 3.5 0 010 7z",
+                feed: "M4.5 4.5a3 3 0 00-3 3v9a3 3 0 003 3h15a3 3 0 003-3v-9a3 3 0 00-3-3h-15zm12.621 3.97a.75.75 0 00-1.242-.814l-4.5 6a.75.75 0 001.242.814l4.5-6z",
+                missions: "M15.59 14.37a6 6 0 01-5.84 7.38v-4.82a4 4 0 014.24-3.97l1.6 1.41zM19.03 7.39a6 6 0 01-5.84 7.38l-1.6-1.41a4 4 0 014.24-3.97v4.82zM12 2a6 6 0 016 6h-4a2 2 0 00-2-2V2z",
+                alerts: "M12 1.5a.75.75 0 01.75.75v7.5a.75.75 0 01-1.5 0v-7.5a.75.75 0 01.75-.75zM12 15a1.5 1.5 0 100 3 1.5 1.5 0 000-3zM4.63 4.63a.75.75 0 011.06 0l1.77 1.77a.75.75 0 11-1.06 1.06L4.63 5.69a.75.75 0 010-1.06zM16.54 16.54a.75.75 0 011.06 0l1.77 1.77a.75.75 0 11-1.06 1.06l-1.77-1.77a.75.75 0 010-1.06z",
+                team: "M15 6a3 3 0 11-6 0 3 3 0 016 0zM15.75 8.25a.75.75 0 01.75.75v4.5a.75.75 0 01-1.5 0v-4.5a.75.75 0 01.75-.75zM12 13.5a.75.75 0 000 1.5h.75a.75.75 0 000-1.5h-.75zM11.25 8.25a.75.75 0 00-.75.75v4.5a.75.75 0 001.5 0v-4.5a.75.75 0 00-.75-.75zM4.5 6a3 3 0 116 0 3 3 0 01-6 0zM6.75 8.25a.75.75 0 00-.75.75v4.5a.75.75 0 001.5 0v-4.5a.75.75 0 00-.75-.75z",
+                system: "M3.75 12a.75.75 0 01.75-.75h15a.75.75 0 010 1.5h-15a.75.75 0 01-.75-.75zM3 6.75A.75.75 0 013.75 6h16.5a.75.75 0 010 1.5H3.75A.75.75 0 013 6.75zM3 17.25a.75.75 0 01.75-.75h16.5a.75.75 0 010 1.5H3.75a.75.75 0 01-.75-.75z",
+                weather: "M17.5 16.5a.75.75 0 00-1.5 0v.25a2.75 2.75 0 00-2.5-2.75.75.75 0 00-1.5 0 4.25 4.25 0 01-4.25 4.25H6.5a.75.75 0 000 1.5h2.25a5.75 5.75 0 005.75-5.75V16.5zM12 2.25a.75.75 0 01.75.75v10.5a.75.75 0 01-1.5 0V3a.75.75 0 01.75-.75zM12 15a1.5 1.5 0 100 3 1.5 1.5 0 000-3z",
+                threat: "M12 1.5c-5.33 0-9.75 4.42-9.75 9.75s4.42 9.75 9.75 9.75 9.75-4.42 9.75-9.75S17.33 1.5 12 1.5zm0 1.5a8.25 8.25 0 110 16.5 8.25 8.25 0 010-16.5zm0 3a.75.75 0 00-.75.75v6a.75.75 0 001.5 0v-6a.75.75 0 00-.75-.75zm0 9a1.125 1.125 0 100 2.25 1.125 1.125 0 000-2.25z",
+                comms: "M12 2.25a.75.75 0 00-3.25.811c.294.93.81 1.763 1.41 2.464a.75.75 0 001.06 0 7.5 7.5 0 019.58 0 .75.75 0 001.06 0c.6-.7 1.116-1.534 1.41-2.464A.75.75 0 0018 2.25a8.25 8.25 0 00-6 0zM4.5 9a.75.75 0 000 1.5h15a.75.75 0 000-1.5H4.5z",
+                settings: "M9.59 4.59a1.5 1.5 0 012.82 0l.69.69a.75.75 0 001.06-1.06l-.69-.69a3 3 0 00-5.64 0l-.69.69a.75.75 0 001.06 1.06l.69-.69zM12 7.5a4.5 4.5 0 100 9 4.5 4.5 0 000-9zM4.59 14.41a1.5 1.5 0 010-2.82l-.69-.69a.75.75 0 00-1.06 1.06l.69.69a3 3 0 005.64 0l.69-.69a.75.75 0 00-1.06-1.06l-.69.69a1.5 1.5 0 01-2.82 0z"
+            },
+            
+            // --- INITIALIZATION ---
+            init() {
+                this.state.audioContext = new (window.AudioContext || window.webkitAudioContext)();
+                Object.keys(this.config.droneSpecs).forEach(id => {
+                    this.state.drones[id] = this.createDrone(id);
+                });
+                this.render.sidebar();
+                this.render.page();
+                this.bindEventListeners();
+                this.startSimulation();
+                setTimeout(() => {
+                    document.getElementById('preloader').style.opacity = '0';
+                    setTimeout(() => document.getElementById('preloader').style.display = 'none', 500);
+                }, 1500);
+            },
+            
+            // --- SIMULATION LOGIC ---
+            createDrone(id) {
+                return {
+                    id: id, coords: [...this.config.initialCoords], flightPathData: [[...this.config.initialCoords]],
+                    status: 'Standby', altitude: 0, speed: 0, battery: 100, signal: 4, flightTime: 0,
+                    pesticide: 100, systemIntegrity: 100, speedHistory: [], altitudeHistory: [],
+                };
+            },
+
+            startSimulation() {
+                if (this.state.simulationInterval) clearInterval(this.state.simulationInterval);
+                this.state.simulationInterval = setInterval(() => this.updateSimulation(), 2000);
+            },
+
+            updateSimulation() {
+                const drone = this.state.drones[this.state.selectedDroneId];
+                if (!drone) return;
+
+                drone.status = 'In-Flight';
+                drone.flightTime += 2;
+                drone.battery = Math.max(0, drone.battery - 0.1);
+                drone.pesticide = Math.max(0, drone.pesticide - 0.2);
+                drone.systemIntegrity = Math.max(0, drone.systemIntegrity - 0.05);
+                drone.signal = Math.max(1, Math.min(4, drone.signal + (Math.random() > 0.5 ? 1 : -1)));
+
+                drone.coords[0] += (Math.random() - 0.5) * 0.001;
+                drone.coords[1] += (Math.random() - 0.5) * 0.001;
+                drone.flightPathData.push([...drone.coords]);
+                if (drone.flightPathData.length > 100) drone.flightPathData.shift();
+
+                drone.speed = 20 + (Math.random() * 5 - 2.5);
+                drone.altitude = 15 + (Math.random() * 2 - 1);
+                
+                const now = new Date();
+                drone.speedHistory.push({x: now, y: drone.speed});
+                drone.altitudeHistory.push({x: now, y: drone.altitude});
+                if(drone.speedHistory.length > 30) drone.speedHistory.shift();
+                if(drone.altitudeHistory.length > 30) drone.altitudeHistory.shift();
+
+                if (Math.random() > 0.85) this.addThreat();
+                if (Math.random() > 0.9) this.addCommsMessage();
+
+                if (drone.battery < 20 && !this.state.lowBatteryAlerted) {
+                    this.addAlert('Warning', `UAV ${drone.id} battery at ${Math.round(drone.battery)}%. Recommend RTB.`);
+                    this.state.lowBatteryAlerted = true;
+                }
+                if (drone.systemIntegrity < 95 && !this.state.sysIntegrityAlerted) {
+                    this.addAlert('Warning', `Minor anomaly in ${drone.id} gyroscope. Monitor closely.`);
+                    this.state.sysIntegrityAlerted = true;
+                }
+                if (Math.random() > 0.95) {
+                    this.addAlert('Critical', `High wind shear detected near ${drone.id}. Mission at risk.`, true);
+                }
+
+                this.addLog(`[SIM] UAV ${drone.id} telemetry updated.`);
+                this.render.telemetry();
+                this.render.mapUpdate();
+                this.render.chartsUpdate();
+                if (this.state.currentPage === 'threats') this.render.page();
+                if (this.state.currentPage === 'comms') this.render.page();
+            },
+            
+            addLog(message) {
+                const timestamp = new Date().toLocaleTimeString('en-US', { hour12: false });
+                this.state.systemLog.unshift(`[${timestamp}] ${message}`);
+                if (this.state.systemLog.length > 100) this.state.systemLog.pop();
+                if (this.state.currentPage === 'dashboard') {
+                    const logEl = document.getElementById('system-log-list');
+                    if (logEl) logEl.innerHTML = this.state.systemLog.map(log => `<li>${log}</li>`).join('');
+                }
+            },
+
+            addAlert(severity, message, showModal = false) {
+                const timestamp = new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
+                this.config.alertsData.unshift({ severity, message, timestamp });
+                if (this.config.alertsData.length > 10) this.config.alertsData.pop();
+                this.addLog(`[ALERT] Severity: ${severity}, Msg: ${message}`);
+                if (this.state.currentPage === 'alerts') this.render.page();
+                if (showModal) {
+                    this.render.modal(severity, message);
+                    this.helpers.playAlertSound();
+                }
+            },
+
+            addThreat() {
+                const types = ['Unidentified Aircraft', 'GPS Spoofing Attempt', 'Hostile Drone', 'Signal Jamming'];
+                const threat = {
+                    id: `T-${Date.now().toString().slice(-4)}`,
+                    type: types[Math.floor(Math.random() * types.length)],
+                    distance: Math.random() * 5 + 1,
+                    bearing: Math.random() * 360,
+                    timestamp: new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+                };
+                this.state.threats.unshift(threat);
+                if (this.state.threats.length > 5) this.state.threats.pop();
+                this.addAlert('Warning', `New threat detected: ${threat.type} at ${threat.distance.toFixed(1)}km.`);
+            },
+
+            addCommsMessage() {
+                const operators = ['JS', 'MR'];
+                const operatorId = operators[Math.floor(Math.random() * operators.length)];
+                const messages = ['Copy that.', 'Acknowledged.', 'Status is green.', 'Watching the perimeter.', 'Data stream looks good.'];
+                const message = messages[Math.floor(Math.random() * messages.length)];
+                this.state.comms[operatorId].push({
+                    type: 'received',
+                    text: message,
+                    time: new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })
+                });
+                this.helpers.playMessageSound();
+            },
+
+            // --- EVENT BINDING ---
+            bindEventListeners() {
+                document.getElementById('sidebar').addEventListener('click', (e) => {
+                    const link = e.target.closest('.nav-link');
+                    if (link) {
+                        e.preventDefault();
+                        this.state.currentPage = link.dataset.page;
+                        this.render.sidebar();
+                        this.render.page();
+                    }
+                });
+                
+                document.getElementById('alert-modal').addEventListener('click', (e) => {
+                    if (e.target.id === 'alert-modal' || e.target.closest('.modal-close-btn')) {
+                        document.getElementById('alert-modal').classList.remove('visible');
+                    }
+                });
+            },
+
+            // --- UI RENDERING MODULE ---
+            render: {
+                sidebar() {
+                    const navItems = [
+                        { id: 'dashboard', icon: App.icons.dashboard, label: 'Dashboard' },
+                        { id: 'tracking', icon: App.icons.tracking, label: 'Mission Area' },
+                        { id: 'threats', icon: App.icons.threat, label: 'Threat Analysis' },
+                        { id: 'comms', icon: App.icons.comms, label: 'Comms' },
+                        { id: 'missions', icon: App.icons.missions, label: 'Missions' },
+                        { id: 'alerts', icon: App.icons.alerts, label: 'Alerts' },
+                        { id: 'team', icon: App.icons.team, label: 'Team' },
+                        { id: 'settings', icon: App.icons.settings, label: 'Settings' },
+                    ];
+                    const droneSelector = `
+                        <div class="px-4 py-3 my-2">
+                            <label for="drone-select" class="text-xs text-gray-400">SELECT ASSET</label>
+                            <select id="drone-select" class="w-full bg-gray-900 border border-cyan-500/50 text-white rounded mt-1 p-2 text-sm">
+                                ${Object.keys(App.config.droneSpecs).map(id => `
+                                    <option value="${id}" ${App.state.selectedDroneId === id ? 'selected' : ''}>${id} - ${App.config.droneSpecs[id].name}</option>
+                                `).join('')}
+                            </select>
+                        </div>`;
+                    const sidebarContent = `
+                        <div class="text-center py-4 border-b border-[rgba(0,255,255,0.2)] mb-2">
+                            <h1 class="text-3xl font-bold text-[#00ffff] tracking-widest agrideck-title">AGRIDECK</h1>
+                        </div>
+                        <nav class="flex-grow">
+                            ${droneSelector}
+                            <ul>
+                                ${navItems.map(item => `
+                                    <li>
+                                        <a href="#" data-page="${item.id}"
+                                            class="nav-link flex items-center px-4 py-3 my-1 rounded text-sm transition-all duration-200 ease-in-out border-l-4 ${App.state.currentPage === item.id ? 'bg-[rgba(0,255,255,0.1)] text-[#00ffff] border-[#00ffff] font-bold' : 'text-gray-400 border-transparent hover:bg-[rgba(0,255,255,0.05)] hover:text-[#00ffff] hover:translate-x-1'}">
+                                            ${App.helpers.Icon(item.icon)}
+                                            <span class="ml-3">${item.label}</span>
+                                        </a>
+                                    </li>
+                                `).join('')}
+                            </ul>
+                        </nav>
+                        <div class="pt-4 mt-4 border-t border-[rgba(0,255,255,0.2)] text-center">
+                            <img src="https://placehold.co/100x100/00ffff/010409?text=A" alt="Admin" class="w-16 h-16 rounded-full mx-auto mb-2 border-2 border-[#00ffff]" />
+                            <h4 class="font-bold text-white">Admin User</h4>
+                            <p class="text-xs text-green-400">Online</p>
+                        </div>
+                    `;
+                    document.getElementById('sidebar').innerHTML = sidebarContent;
+                    
+                    document.getElementById('drone-select').addEventListener('change', (e) => {
+                        App.state.selectedDroneId = e.target.value;
+                        App.state.lowBatteryAlerted = false; 
+                        App.state.sysIntegrityAlerted = false;
+                        App.render.page();
+                    });
+                },
+
+                header() {
+                    const headerContainer = document.createElement('header');
+                    headerContainer.className = 'flex justify-between items-center pb-6 mb-8 border-b border-[rgba(0,255,255,0.2)]';
+                    headerContainer.innerHTML = `
+                        <h2 class="text-3xl font-bold text-white">C4ISTAR Command Console</h2>
+                        <div class="text-right text-gray-400">
+                            <div id="time"></div>
+                            <div id="date" class="text-sm"></div>
+                        </div>
+                    `;
+                    const mainContent = document.getElementById('main-content');
+                    const existingHeader = mainContent.querySelector('header');
+                    if (existingHeader) mainContent.removeChild(existingHeader);
+                    mainContent.prepend(headerContainer);
+                    this.updateTime();
+                },
+                
+                updateTime() {
+                    const timeEl = document.getElementById('time');
+                    const dateEl = document.getElementById('date');
+                    if (timeEl && dateEl) {
+                        const now = new Date();
+                        timeEl.textContent = now.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+                        dateEl.textContent = now.toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' });
+                    }
+                },
+
+                telemetry() {
+                    const container = document.getElementById('telemetry-panel');
+                    if (container) {
+                        const drone = App.state.drones[App.state.selectedDroneId];
+                        container.innerHTML = App.helpers.PanelHeader(App.icons.dashboard, "Live Drone Telemetry") + App.helpers.TelemetryInfo(drone);
+                    }
+                },
+
+                map() {
+                    const containerId = App.state.currentPage === 'dashboard' ? 'map-mini' : 'map-full';
+                    const isMini = App.state.currentPage === 'dashboard';
+
+                    if (App.state.map.instance) {
+                        App.state.map.instance.remove();
+                        App.state.map.instance = null;
+                    }
+
+                    const mapEl = document.getElementById(containerId);
+                    if (!mapEl) return;
+                    
+                    App.state.map.instance = L.map(containerId, {
+                        center: App.config.initialCoords,
+                        zoom: isMini ? 14 : 16,
+                        zoomControl: !isMini,
+                        attributionControl: false,
+                    });
+
+                    L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png').addTo(App.state.map.instance);
+                    L.polygon(App.config.missionArea, { color: '#f72585', fillOpacity: 0.1 }).addTo(App.state.map.instance);
+                    
+                    const droneIcon = L.divIcon({
+                        html: '<i class="fas fa-crosshairs fa-2x" style="color: #00ffff; text-shadow: 0 0 10px #00ffff;"></i>',
+                        className: 'dummy-icon', iconSize: [24, 24], iconAnchor: [12, 12],
+                    });
+                    
+                    const drone = App.state.drones[App.state.selectedDroneId];
+                    App.state.map.droneMarker = L.marker(drone.coords, { icon: droneIcon }).addTo(App.state.map.instance);
+                    App.state.map.flightPath = L.polyline(drone.flightPathData, { color: '#00ffff', weight: 2, opacity: 0.7 }).addTo(App.state.map.instance);
+                },
+
+                mapUpdate() {
+                    if (App.state.map.instance && App.state.map.droneMarker) {
+                        const drone = App.state.drones[App.state.selectedDroneId];
+                        App.state.map.droneMarker.setLatLng(drone.coords);
+                        App.state.map.flightPath.setLatLngs(drone.flightPathData);
+                        if (App.state.currentPage === 'tracking') {
+                            App.state.map.instance.panTo(drone.coords);
+                        }
+                    }
+                },
+                
+                charts() {
+                    ['speed', 'altitude', 'threatRadar'].forEach(type => {
+                        if (App.state.charts[type]) App.state.charts[type].destroy();
+                        App.state.charts[type] = null;
+                    });
+                    
+                    const drone = App.state.drones[App.state.selectedDroneId];
+                    const speedCtx = document.getElementById('speedChart')?.getContext('2d');
+                    if (speedCtx) App.state.charts.speed = new Chart(speedCtx, App.helpers.getChartConfig('Flight Speed (km/h)', drone.speedHistory));
+                    
+                    const altCtx = document.getElementById('altitudeChart')?.getContext('2d');
+                    if (altCtx) App.state.charts.altitude = new Chart(altCtx, App.helpers.getChartConfig('Altitude (m)', drone.altitudeHistory));
+
+                    const radarCtx = document.getElementById('threatRadar')?.getContext('2d');
+                    if (radarCtx) App.state.charts.threatRadar = new Chart(radarCtx, App.helpers.getRadarChartConfig());
+                },
+
+                chartsUpdate() {
+                    const drone = App.state.drones[App.state.selectedDroneId];
+                    if (App.state.charts.speed) {
+                        App.state.charts.speed.data.datasets[0].data = drone.speedHistory;
+                        App.state.charts.speed.update('none');
+                    }
+                    if (App.state.charts.altitude) {
+                        App.state.charts.altitude.data.datasets[0].data = drone.altitudeHistory;
+                        App.state.charts.altitude.update('none');
+                    }
+                    if (App.state.charts.threatRadar) {
+                        App.state.charts.threatRadar.data.datasets[0].data = App.state.threats.map(t => ({ r: t.distance, t: t.bearing }));
+                        App.state.charts.threatRadar.update('none');
+                    }
+                },
+                
+                modal(severity, message) {
+                    const modal = document.getElementById('alert-modal');
+                    const content = document.getElementById('modal-content');
+                    content.innerHTML = `
+                        <h2 class="text-2xl font-bold text-red-500 mb-4 flex items-center justify-center gap-2">
+                            ${App.helpers.Icon(App.icons.alerts, 'w-8 h-8')} CRITICAL ALERT
+                        </h2>
+                        <p class="text-lg mb-6">${message}</p>
+                        <button class="modal-close-btn bg-red-600 hover:bg-red-700 text-white font-bold py-2 px-6 rounded transition-colors">Acknowledge</button>
+                    `;
+                    modal.classList.add('visible');
+                },
+
+                page() {
+                    const mainContent = document.getElementById('main-content');
+                    const pageContainer = document.createElement('div');
+                    mainContent.innerHTML = ''; 
+                    if (App.state.currentPage !== 'tracking') this.header();
+                    let content = '';
+                    switch (App.state.currentPage) {
+                        case 'dashboard': content = App.pageContent.dashboard(); break;
+                        case 'tracking': content = App.pageContent.tracking(); break;
+                        case 'threats': content = App.pageContent.threats(); break;
+                        case 'comms': content = App.pageContent.comms(); break;
+                        case 'feed': content = App.pageContent.feed(); break;
+                        case 'missions': content = App.pageContent.missions(); break;
+                        case 'alerts': content = App.pageContent.alerts(); break;
+                        case 'team': content = App.pageContent.team(); break;
+                        case 'settings': content = App.pageContent.settings(); break;
+                        default: content = App.pageContent.dashboard();
+                    }
+                    pageContainer.innerHTML = content;
+                    mainContent.appendChild(pageContainer);
+                    if (['dashboard', 'threats'].includes(App.state.currentPage)) setTimeout(() => this.charts(), 0);
+                    if (['dashboard', 'tracking'].includes(App.state.currentPage)) setTimeout(() => this.map(), 0);
+                    if (App.state.currentPage === 'tracking') pageContainer.classList.add('h-full');
+                },
+            },
+
+            helpers: {
+                Icon: (path, className = "w-5 h-5") => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" class="${className}"><path d="${path}" /></svg>`,
+                Panel: (content, className = '', style = '') => `<div class="panel rounded-lg p-6 shadow-lg animate-fadeIn ${className}" style="${style}">${content}</div>`,
+                PanelHeader: (icon, title) => `<h3 class="font-bold text-lg text-[#00ffff] border-b border-[rgba(0,255,255,0.2)] pb-4 mb-4 flex items-center gap-2">${App.helpers.Icon(icon)}<span>${title}</span></h3>`,
+                StatusLabel: (status) => {
+                    const styles = { Active: 'border-green-400 text-green-400', Online: 'border-green-400 text-green-400', Completed: 'border-gray-500 text-gray-500', Offline: 'border-gray-500 text-gray-500', Critical: 'border-red-500 text-red-500', Warning: 'border-yellow-500 text-yellow-500', Info: 'border-cyan-500 text-cyan-500', 'In-Flight': 'border-blue-400 text-blue-400', Standby: 'border-yellow-400 text-yellow-400', Nominal: 'border-green-400 text-green-400' };
+                    return `<span class="border px-2 py-1 text-xs font-bold rounded ${styles[status] || 'border-gray-500 text-gray-500'}">${status}</span>`;
+                },
+                BatteryIndicator: (level) => {
+                    const levelClass = level > 50 ? 'high' : level > 20 ? 'medium' : 'low';
+                    return `<div class="flex items-center gap-2"><div class="battery-indicator"><div class="battery-level ${levelClass}" style="width: ${level}%;"></div></div><span>${Math.round(level)}%</span></div>`;
+                },
+                SignalIndicator: (strength) => `<div class="signal-bars strength-${strength}"><div class="bar bar-1"></div><div class="bar bar-2"></div><div class="bar bar-3"></div><div class="bar bar-4"></div></div>`,
+                TelemetryInfo(drone) {
+                    if (!drone) return '';
+                    return `
+                        <ul class="text-sm space-y-2">
+                            <li class="flex justify-between"><span>Status:</span> ${this.StatusLabel(drone.status)}</li>
+                            <li class="flex justify-between"><span>Coords:</span> <span>${drone.coords[0].toFixed(4)}, ${drone.coords[1].toFixed(4)}</span></li>
+                            <li class="flex justify-between"><span>Altitude:</span> <span>${drone.altitude.toFixed(1)} m</span></li>
+                            <li class="flex justify-between"><span>Speed:</span> <span>${drone.speed.toFixed(1)} km/h</span></li>
+                            <li class="flex justify-between items-center"><span>Battery:</span> ${this.BatteryIndicator(drone.battery)}</li>
+                            <li class="flex justify-between items-center"><span>Signal:</span> ${this.SignalIndicator(drone.signal)}</li>
+                            <li class="flex justify-between"><span>Flight Time:</span> <span>${new Date(drone.flightTime * 1000).toISOString().substr(11, 8)}</span></li>
+                            <li class="flex justify-between"><span>System Integrity:</span> <span class="text-cyan-400">${drone.systemIntegrity.toFixed(2)}%</span></li>
+                            <li class="flex justify-between"><span>Payload:</span> <span>${drone.pesticide.toFixed(1)}%</span></li>
+                        </ul>`;
+                },
+                PreFlightChecks: () => ['GPS Lock', 'Gyroscope', 'IMU', 'Battery', 'Camera Feed', 'Payload'].map(check => `<li class="flex justify-between py-1.5 border-b border-[rgba(0,255,255,0.1)]"><strong>${check}:</strong> ${App.helpers.StatusLabel('Nominal')}</li>`).join(''),
+                getChartConfig(label, data) {
+                    return {
+                        type: 'line', data: { datasets: [{ data, borderColor: '#00ffff', backgroundColor: 'rgba(0, 255, 255, 0.1)', fill: true, tension: 0.4, pointRadius: 0 }] },
+                        options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false }, tooltip: { enabled: false } }, scales: { x: { type: 'time', time: { unit: 'second' }, ticks: { color: '#8b949e', maxRotation: 0, autoSkip: true, maxTicksLimit: 7 }, grid: { color: 'rgba(255,255,255,0.1)' } }, y: { ticks: { color: '#8b949e' }, grid: { color: 'rgba(255,255,255,0.1)' }, beginAtZero: true } } }
+                    };
+                },
+                getRadarChartConfig() {
+                    return {
+                        type: 'polarArea',
+                        data: {
+                            labels: App.state.threats.map(t => t.type),
+                            datasets: [{
+                                data: App.state.threats.map(t => ({ r: t.distance, t: t.bearing })),
+                                backgroundColor: [ 'rgba(255, 99, 132, 0.5)', 'rgba(54, 162, 235, 0.5)', 'rgba(255, 206, 86, 0.5)', 'rgba(75, 192, 192, 0.5)', 'rgba(153, 102, 255, 0.5)' ],
+                                borderColor: [ 'rgba(255, 99, 132, 1)', 'rgba(54, 162, 235, 1)', 'rgba(255, 206, 86, 1)', 'rgba(75, 192, 192, 1)', 'rgba(153, 102, 255, 1)' ],
+                                borderWidth: 1
+                            }]
+                        },
+                        options: {
+                            responsive: true, maintainAspectRatio: false,
+                            scales: { r: { beginAtZero: true, grid: { color: 'rgba(255,255,255,0.2)' }, angleLines: { color: 'rgba(255,255,255,0.2)' }, pointLabels: { color: '#c9d1d9' }, ticks: { backdropColor: 'rgba(0,0,0,0.5)', color: '#c9d1d9' } } },
+                            plugins: { legend: { position: 'bottom', labels: { color: '#c9d1d9' } } }
+                        }
+                    };
+                },
+                playAlertSound() {
+                    if (!App.state.audioContext) return;
+                    const oscillator = App.state.audioContext.createOscillator();
+                    const gainNode = App.state.audioContext.createGain();
+                    oscillator.connect(gainNode);
+                    gainNode.connect(App.state.audioContext.destination);
+                    oscillator.type = 'sine';
+                    oscillator.frequency.setValueAtTime(880, App.state.audioContext.currentTime);
+                    gainNode.gain.setValueAtTime(0.5, App.state.audioContext.currentTime);
+                    gainNode.gain.exponentialRampToValueAtTime(0.001, App.state.audioContext.currentTime + 0.5);
+                    oscillator.start();
+                    oscillator.stop(App.state.audioContext.currentTime + 0.5);
+                },
+                playMessageSound() {
+                    if (!App.state.audioContext) return;
+                    const oscillator = App.state.audioContext.createOscillator();
+                    const gainNode = App.state.audioContext.createGain();
+                    oscillator.connect(gainNode);
+                    gainNode.connect(App.state.audioContext.destination);
+                    oscillator.type = 'triangle';
+                    oscillator.frequency.setValueAtTime(1200, App.state.audioContext.currentTime);
+                    gainNode.gain.setValueAtTime(0.3, App.state.audioContext.currentTime);
+                    gainNode.gain.exponentialRampToValueAtTime(0.001, App.state.audioContext.currentTime + 0.2);
+                    oscillator.start();
+                    oscillator.stop(App.state.audioContext.currentTime + 0.2);
+                }
+            },
+
+            pageContent: {
+                dashboard() {
+                    const drone = App.state.drones[App.state.selectedDroneId];
+                    const specs = App.config.droneSpecs[App.state.selectedDroneId];
+                    const telemetryContent = `<div id="telemetry-panel">${App.helpers.PanelHeader(App.icons.dashboard, "Live Drone Telemetry") + App.helpers.TelemetryInfo(drone)}</div>`;
+                    const missionAreaContent = App.helpers.PanelHeader(App.icons.tracking, "Mission Area Overview") + `<div id="map-mini" class="h-[260px] rounded-lg"></div>`;
+                    const preFlightContent = App.helpers.PanelHeader(App.icons.system, "Pre-Flight System Checks") + `<ul>${App.helpers.PreFlightChecks()}</ul>`;
+                    const flightSpeedContent = App.helpers.PanelHeader(App.icons.feed, "Flight Speed (km/h)") + `<div class="h-40"><canvas id="speedChart"></canvas></div>`;
+                    const altitudeContent = App.helpers.PanelHeader(App.icons.weather, "Altitude (m)") + `<div class="h-40"><canvas id="altitudeChart"></canvas></div>`;
+                    const specsContent = App.helpers.PanelHeader(App.icons.system, `UAV Specs: ${drone.id}`) + `
+                        <ul class="text-sm space-y-2">
+                            <li class="flex justify-between"><span>Model:</span> <span>${specs.name}</span></li>
+                            <li class="flex justify-between"><span>Type:</span> <span>${specs.type}</span></li>
+                            <li class="flex justify-between"><span>Max Speed:</span> <span>${specs.speed} km/h</span></li>
+                            <li class="flex justify-between"><span>Max Flight Time:</span> <span>${specs.maxFlightTime} min</span></li>
+                            <li class="flex justify-between"><span>Payload:</span> <span>${specs.payload}</span></li>
+                        </ul>`;
+                    const systemLogContent = App.helpers.PanelHeader(App.icons.system, "System Log") + `<ul id="system-log-list" class="text-xs h-40 overflow-y-auto text-gray-400">${App.state.systemLog.map(log => `<li>${log}</li>`).join('')}</ul>`;
+                    const weatherContent = App.helpers.PanelHeader(App.icons.weather, "Environmental Data") + `
+                        <ul class="text-sm space-y-2">
+                            <li class="flex justify-between"><span>Temperature:</span> <span class="text-cyan-400">28°C</span></li>
+                            <li class="flex justify-between"><span>Humidity:</span> <span class="text-cyan-400">72%</span></li>
+                            <li class="flex justify-between"><span>Wind:</span> <span class="text-cyan-400">12 km/h WSW</span></li>
+                            <li class="flex justify-between"><span>Visibility:</span> <span class="text-cyan-400">10 km</span></li>
+                            <li class="flex justify-between"><span>Pressure:</span> <span class="text-cyan-400">1012 hPa</span></li>
+                        </ul>`;
+
+                    return `
+                        <div class="grid grid-cols-1 lg:grid-cols-4 gap-6">
+                            ${App.helpers.Panel(telemetryContent, 'lg:col-span-1', 'animation-delay: 0.1s')}
+                            ${App.helpers.Panel(missionAreaContent, 'lg:col-span-3', 'animation-delay: 0.2s')}
+                            ${App.helpers.Panel(preFlightContent, 'lg:col-span-2', 'animation-delay: 0.3s')}
+                            ${App.helpers.Panel(specsContent, 'lg:col-span-2', 'animation-delay: 0.4s')}
+                            ${App.helpers.Panel(flightSpeedContent, '', 'animation-delay: 0.5s')}
+                            ${App.helpers.Panel(altitudeContent, '', 'animation-delay: 0.6s')}
+                            ${App.helpers.Panel(weatherContent, '', 'animation-delay: 0.7s')}
+                            ${App.helpers.Panel(systemLogContent, '', 'animation-delay: 0.8s')}
+                        </div>`;
+                },
+                tracking() {
+                    const drone = App.state.drones[App.state.selectedDroneId];
+                    const telemetryPanel = App.helpers.Panel(`<div id="telemetry-panel">${App.helpers.PanelHeader(App.icons.dashboard, "Live Telemetry") + App.helpers.TelemetryInfo(drone)}</div>`, 'w-80');
+                    return App.helpers.Panel(`
+                        ${App.helpers.PanelHeader(App.icons.tracking, "Live Mission Area")}
+                        <div class="relative h-[calc(100%-60px)]">
+                            <div id="map-full" class="w-full h-full bg-gray-800 rounded-lg"></div>
+                            <div class="absolute top-4 right-4 z-[1000]">${telemetryPanel}</div>
+                        </div>`, 'h-full');
+                },
+                threats() {
+                    const radarContent = App.helpers.PanelHeader(App.icons.threat, "Threat Radar") + `<div class="h-96"><canvas id="threatRadar"></canvas></div>`;
+                    const threatLogContent = App.helpers.PanelHeader(App.icons.alerts, "Threat Log") + `
+                        <div class="text-sm h-96 overflow-y-auto">
+                            <ul>${App.state.threats.map(t => `<li class="py-1.5 border-b border-cyan-500/10"><strong>[${t.timestamp}]</strong> ${t.type} - ${t.distance.toFixed(1)}km, ${t.bearing.toFixed(0)}°</li>`).join('') || '<li class="text-gray-500">No threats detected.</li>'}</ul>
+                        </div>`;
+                    return `
+                        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                            ${App.helpers.Panel(radarContent, '', 'animation-delay: 0.1s')}
+                            ${App.helpers.Panel(threatLogContent, '', 'animation-delay: 0.2s')}
+                        </div>`;
+                },
+                comms() {
+                    const contacts = App.config.teamData.filter(t => t.id !== 'JD');
+                    const chatContent = `
+                        <div class="flex h-[70vh]">
+                            <div class="w-1/3 border-r border-cyan-500/20 pr-4">
+                                <h4 class="font-bold text-cyan-400 mb-4">Contacts</h4>
+                                <ul>${contacts.map(c => `
+                                    <li class="flex items-center gap-3 p-2 rounded hover:bg-cyan-500/10 cursor-pointer">
+                                        <img src="https://placehold.co/40x40/${c.status === 'Online' ? '00ffff' : '8b949e'}/010409?text=${c.avatar}" class="w-10 h-10 rounded-full border-2 border-cyan-500">
+                                        <div>
+                                            <p class="font-bold">${c.name}</p>
+                                            <p class="text-xs ${c.status === 'Online' ? 'text-green-400' : 'text-gray-500'}">${c.status}</p>
+                                        </div>
+                                    </li>`).join('')}
+                                </ul>
+                            </div>
+                            <div class="w-2/3 pl-4 flex flex-col">
+                                <div id="chat-window" class="flex-grow overflow-y-auto p-2 flex flex-col gap-3">
+                                    ${App.state.comms['JS'].map(msg => `<div class="chat-bubble ${msg.type}"><div>${msg.text}</div><div class="text-xs opacity-70 mt-1">${msg.time}</div></div>`).join('')}
+                                </div>
+                                <div class="mt-4 flex gap-2">
+                                    <input type="text" placeholder="Type message..." class="flex-grow bg-gray-900 border border-cyan-500/50 rounded p-2 focus:outline-none focus:ring-2 focus:ring-cyan-500">
+                                    <button class="bg-cyan-600 hover:bg-cyan-700 text-white font-bold py-2 px-4 rounded">Send</button>
+                                </div>
+                            </div>
+                        </div>
+                    `;
+                    return App.helpers.Panel(App.helpers.PanelHeader(App.icons.comms, "Secure Comms Channel") + chatContent);
+                },
+                feed() {
+                    const primaryFeed = App.helpers.PanelHeader(App.icons.feed, "AG-260 (Primary)") + `<video controls autoPlay muted loop class="w-full rounded-lg" poster="https://placehold.co/800x450/010409/00ffff?text=Initializing+Feed..."></video>`;
+                    const pestDetection = App.helpers.PanelHeader(App.icons.missions, "Pest Detection (AI)") + `<video controls muted loop class="w-full rounded-lg" poster="https://placehold.co/800x450/010409/8b949e?text=Offline"></video>`;
+                    return `<div class="grid grid-cols-1 lg:grid-cols-2 gap-6">${App.helpers.Panel(primaryFeed, '', 'animation-delay: 0.1s')}${App.helpers.Panel(pestDetection, '', 'animation-delay: 0.2s')}</div>`;
+                },
+                missions() {
+                    const missionCards = App.config.missionsData.map(m => `
+                        <div class="panel p-4 rounded-lg flex flex-col justify-between">
+                            <div>
+                                <div class="flex justify-between items-start">
+                                    <h4 class="font-bold text-cyan-400">${m.id}</h4>
+                                    ${App.helpers.StatusLabel(m.status)}
+                                </div>
+                                <p class="text-sm my-2">${m.objective}</p>
+                                <p class="text-xs text-gray-400">Assigned to: ${m.drone}</p>
+                            </div>
+                            <div class="mt-4">
+                                <p class="text-xs text-right">${m.progress}%</p>
+                                <div class="w-full bg-gray-700 rounded-full h-1.5"><div class="bg-cyan-500 h-1.5 rounded-full" style="width: ${m.progress}%"></div></div>
+                            </div>
+                        </div>`).join('');
+                    return App.helpers.Panel(App.helpers.PanelHeader(App.icons.missions, "Mission Control") + `<div class="grid grid-cols-1 md:grid-cols-2 gap-4">${missionCards}</div>`);
+                },
+                alerts() {
+                    const tableContent = `
+                        <table class="w-full text-left text-sm">
+                            <thead><tr class="border-b border-[rgba(0,255,255,0.2)] text-[#00ffff]"><th class="p-2">Severity</th><th class="p-2">Message</th><th class="p-2">Timestamp</th></tr></thead>
+                            <tbody>${App.config.alertsData.map(a => `<tr class="border-b border-[rgba(0,255,255,0.1)] hover:bg-[rgba(0,255,255,0.05)]"><td class="p-2">${App.helpers.StatusLabel(a.severity)}</td><td class="p-2">${a.message}</td><td class="p-2">${a.timestamp}</td></tr>`).join('')}</tbody>
+                        </table>`;
+                    return App.helpers.Panel(App.helpers.PanelHeader(App.icons.alerts, "System Alerts") + tableContent);
+                },
+                team() {
+                    return `<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">${App.config.teamData.map((t, i) => App.helpers.Panel(`<img src="https://placehold.co/120x120/${t.status === 'Online' ? '00ffff' : '8b949e'}/010409?text=${t.avatar}" alt="${t.name}" class="w-24 h-24 rounded-full mx-auto mb-4 border-2 border-[#00ffff] shadow-[0_0_15px_rgba(0,255,255,0.5)]" /><h4 class="font-bold text-lg text-white">${t.name}</h4><p class="text-gray-400 text-sm">${t.role}</p><div class="mt-4">${App.helpers.StatusLabel(t.status)}</div>`, 'text-center', `animation-delay: ${(i + 1) * 0.1}s`)).join('')}</div>`;
+                },
+                settings() {
+                    const settingsOptions = [
+                        { label: 'Enable Audio Alerts', checked: true },
+                        { label: 'Show Scanline Effect', checked: true },
+                        { label: 'Enable Night Vision Filter', checked: false },
+                        { label: 'High Contrast Mode', checked: false },
+                    ];
+                    return App.helpers.Panel(App.helpers.PanelHeader(App.icons.settings, "Console Settings") + `
+                        <ul class="space-y-4">${settingsOptions.map(opt => `
+                            <li class="flex justify-between items-center p-2 border-b border-cyan-500/10">
+                                <label>${opt.label}</label>
+                                <label class="toggle-switch"><input type="checkbox" ${opt.checked ? 'checked' : ''}><span class="slider"></span></label>
+                            </li>`).join('')}
+                        </ul>`);
+                }
+            }
+        };
+
+        // --- INITIALIZE THE APPLICATION ---
+        document.addEventListener('DOMContentLoaded', () => App.init());
+        
+        // --- GLOBAL TIMER FOR HEADER ---
+        setInterval(() => App.render.updateTime(), 1000);
+
+    </script>
+</body>
+</html>
